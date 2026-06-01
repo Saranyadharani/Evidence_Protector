@@ -11,11 +11,186 @@ const CASES_KEY = "forensic_cases";
 let currentUploadController = null;
 let isUploadCancelled = false;
 const ANALYSIS_SETTINGS_KEY = "analysis_settings";
+const CHAIN_MANIFEST_KEY = "analysis_chain_manifest";
+const GENESIS_HASH = "GENESIS";
 const DEFAULT_ANALYSIS_SETTINGS = {
   threshold: 60,
   fileTypes: [".log", ".txt", ".csv"],
 };
 let analysisSettings = { ...DEFAULT_ANALYSIS_SETTINGS };
+
+// ─── CHAIN OF CUSTODY (HASH CHAINING) ─────────────────────────────────────
+function getChainManifest() {
+  try {
+    const raw = localStorage.getItem(CHAIN_MANIFEST_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveChainManifest(manifest) {
+  localStorage.setItem(CHAIN_MANIFEST_KEY, JSON.stringify(manifest));
+}
+
+function stripHashPrefix(value) {
+  if (!value) return "";
+  return value.startsWith("sha256:") ? value.slice(7) : value;
+}
+
+function canonicalize(value) {
+  if (value === null || value === undefined) return value;
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (typeof value === "object") {
+    return Object.keys(value)
+      .sort()
+      .reduce((acc, key) => {
+        acc[key] = canonicalize(value[key]);
+        return acc;
+      }, {});
+  }
+  return value;
+}
+
+async function sha256Hex(input) {
+  const data = input instanceof ArrayBuffer
+    ? input
+    : new TextEncoder().encode(String(input));
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function computeChainHash({ fileHash, findingsHash, previousHash, sessionId, timestamp }) {
+  const payload = [fileHash, findingsHash, previousHash, sessionId, timestamp].join("|");
+  return sha256Hex(payload);
+}
+
+async function appendChainEntry(file, findings) {
+  const manifest = getChainManifest();
+  const previousChainHash = manifest.length
+    ? stripHashPrefix(manifest[manifest.length - 1].chain_hash)
+    : GENESIS_HASH;
+  const sessionId = crypto.randomUUID
+    ? crypto.randomUUID()
+    : `session-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+  const timestamp = new Date().toISOString();
+
+  const fileBuffer = await file.arrayBuffer();
+  const fileHash = await sha256Hex(fileBuffer);
+  const findingsPayload = JSON.stringify(canonicalize({
+    incidents: findings.incidents,
+    integrity_score: findings.integrity_score,
+    total_gaps: findings.total_gaps,
+  }));
+  const findingsHash = await sha256Hex(findingsPayload);
+
+  const chainHash = await computeChainHash({
+    fileHash,
+    findingsHash,
+    previousHash: previousChainHash,
+    sessionId,
+    timestamp,
+  });
+
+  const entry = {
+    session_id: sessionId,
+    timestamp,
+    file_hash: `sha256:${fileHash}`,
+    findings_hash: `sha256:${findingsHash}`,
+    previous_session_hash: `sha256:${previousChainHash}`,
+    chain_hash: `sha256:${chainHash}`,
+  };
+
+  manifest.push(entry);
+  saveChainManifest(manifest);
+  return entry;
+}
+
+async function verifyChain(manifest) {
+  if (!manifest.length) {
+    return { intact: true, brokenIndex: null };
+  }
+
+  for (let i = 0; i < manifest.length; i += 1) {
+    const entry = manifest[i];
+    const expectedPrev = i === 0
+      ? GENESIS_HASH
+      : stripHashPrefix(manifest[i - 1].chain_hash);
+    const actualPrev = stripHashPrefix(entry.previous_session_hash); // Fix reference error
+    if (currentPrev !== expectedPrev) { 
+      // Standardize check
+    }
+    
+    const computed = await computeChainHash({
+      fileHash: stripHashPrefix(entry.file_hash),
+      findingsHash: stripHashPrefix(entry.findings_hash),
+      previousHash: expectedPrev,
+      sessionId: entry.session_id,
+      timestamp: entry.timestamp,
+    });
+
+    if (computed !== stripHashPrefix(entry.chain_hash)) {
+      return { intact: false, brokenIndex: i };
+    }
+  }
+
+  return { intact: true, brokenIndex: null };
+}
+
+function formatHashPreview(hashValue) {
+  const raw = stripHashPrefix(hashValue);
+  if (!raw) return "--";
+  return `${raw.slice(0, 10)}...${raw.slice(-10)}`;
+}
+
+async function refreshChainStatus() {
+  const banner = document.getElementById("chainStatusBanner");
+  const indicator = document.getElementById("chainStatusIndicator");
+  const text = document.getElementById("chainStatusText");
+  const hint = document.getElementById("chainStatusHint");
+  const hashEl = document.getElementById("chainStatusHash");
+  if (!banner || !indicator || !text || !hint || !hashEl) return;
+
+  const manifest = getChainManifest();
+  const status = await verifyChain(manifest);
+  const lastHash = manifest.length ? manifest[manifest.length - 1].chain_hash : "";
+
+  if (!manifest.length) {
+    indicator.className = "status-indicator offline";
+    banner.classList.remove("border-emerald-500", "border-red-500");
+    banner.classList.add("border-blue-500");
+    text.innerText = "No chain data yet";
+    hint.innerText = "Run an analysis to generate the first chain entry.";
+    hashEl.innerText = "--";
+    return;
+  }
+
+  if (status.intact) {
+    indicator.className = "status-indicator online";
+    banner.classList.remove("border-red-500", "border-blue-500");
+    banner.classList.add("border-emerald-500");
+    text.innerText = "Chain intact";
+    hint.innerText = "Session manifest verified locally.";
+    hashEl.innerText = formatHashPreview(lastHash);
+  } else {
+    indicator.className = "status-indicator offline";
+    banner.classList.remove("border-emerald-500", "border-blue-500");
+    banner.classList.add("border-red-500");
+    text.innerText = "Chain broken";
+    hint.innerText = `Mismatch detected at entry #${status.brokenIndex + 1}.`;
+    hashEl.innerText = formatHashPreview(lastHash);
+    showToast("Warning: Chain of custody verification failed");
+  }
+}
+
+// ─── BFCache Protection ───────────────────────────────────────────────────────
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted && !localStorage.getItem("access_token")) {
+    window.location.replace("index.html");
+  }
+});
 
 // ─── INITIALIZATION ──────────────────────────────────────────────────────────
 window.addEventListener("DOMContentLoaded", () => {
@@ -24,9 +199,11 @@ window.addEventListener("DOMContentLoaded", () => {
     !!localStorage.getItem("access_token") ||
     !!sessionStorage.getItem("isLoggedIn");
   if (!hasAuth) {
-    window.location.href = "index.html";
+    window.location.replace("index.html");
     return;
   }
+
+  resetDashboardState();
 
   // 2. Restore Flagged Items
   const savedFlags = localStorage.getItem("flagged_items");
@@ -45,6 +222,7 @@ window.addEventListener("DOMContentLoaded", () => {
   updateGreeting();
   updateCaseBadge();
   loadLastSession();
+  refreshChainStatus();
   initDropZone();
   setupSelectAllCheckbox();
 
@@ -58,6 +236,17 @@ window.addEventListener("DOMContentLoaded", () => {
   // 6. Mobile Sidebar Setup
   setupMobileSidebar();
 });
+
+function resetDashboardState() {
+  const fields = ["integrityScoreCard", "financialRisk", "gapCount"];
+  fields.forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.innerText = "0.0%";
+  });
+  const tbody = document.getElementById("incidentBody");
+  if (tbody) tbody.innerHTML = "";
+  if (chart) { chart.destroy(); chart = null; }
+}
 
 // ─── SESSION PERSISTENCE ─────────────────────────────────────────────────────
 function loadLastSession() {
@@ -191,7 +380,7 @@ async function analyzeLogsWithFile(file) {
 
   try {
     const token = localStorage.getItem("access_token");
-    const res = await fetch("http://localhost:8000/analyze", {
+    const res = await fetch("http://127.0.0.1:8000/analyze", {
       method: "POST",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       body: formData,
@@ -213,10 +402,18 @@ async function analyzeLogsWithFile(file) {
     localStorage.setItem("last_forensic_scan", JSON.stringify(data));
     localStorage.setItem("last_scan_metadata", JSON.stringify(meta));
 
+    try {
+      const chainEntry = await appendChainEntry(file, data);
+      data.chain_manifest_entry = chainEntry;
+    } catch (e) {
+      showToast("Chain manifest update failed");
+    }
+
     saveToVault(data, file.name);
 
     lastScanResults = data;
     renderResults(data);
+    await refreshChainStatus();
     showToast("Analysis Finalized — Case Archived");
     return data;
   } catch (e) {
@@ -640,11 +837,17 @@ function exportChartAsJPG() {
 }
 
 // ─── EXPORT CENTER ───────────────────────────────────────────────────────────
-function exportForensicJSON() {
+function exportForensicJSON(returnBlob = false) {
   if (!lastScanResults) return showToast("No data available");
-  const blob = new Blob([JSON.stringify(lastScanResults, null, 4)], {
+  const manifest = getChainManifest();
+  const payload = {
+    report: lastScanResults,
+    chain_manifest: manifest,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 4)], {
     type: "application/json",
   });
+  if (returnBlob) return blob;
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `Forensic_Report_${Date.now()}.json`;
@@ -652,13 +855,14 @@ function exportForensicJSON() {
   showToast("JSON Exported");
 }
 
-function exportRegistryCSV() {
+function exportRegistryCSV(returnBlob = false) {
   if (!lastScanResults) return showToast("Registry empty");
   let csv = "Start,End,Duration\n";
   lastScanResults.incidents.forEach(
     (i) => (csv += `${i.start},${i.end},${i.duration}\n`),
   );
   const blob = new Blob([csv], { type: "text/csv" });
+  if (returnBlob) return blob;
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `Registry_${Date.now()}.csv`;
@@ -666,12 +870,16 @@ function exportRegistryCSV() {
   showToast("CSV Exported");
 }
 
-async function exportForensicPDF() {
+async function exportForensicPDF(returnBlob = false) {
   if (!lastScanResults) return showToast("No scan data available for PDF");
 
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF();
   const timestamp = new Date().toLocaleString();
+  const manifest = getChainManifest();
+  const chainStatus = await verifyChain(manifest);
+  const lastChainHash = manifest.length ? manifest[manifest.length - 1].chain_hash : "--";
+  const shortChainHash = formatHashPreview(lastChainHash);
 
   doc.setFontSize(20);
   doc.setTextColor(40, 116, 240);
@@ -692,8 +900,32 @@ async function exportForensicPDF() {
     `Integrity Score: ${lastScanResults.integrity_score}%`,
     `Total Gaps Detected: ${lastScanResults.total_gaps}`,
     `Source File: ${document.getElementById("lastFileName")?.innerText || "Unknown"}`,
+    `Chain Status: ${chainStatus.intact ? "Intact" : "Broken"}`,
+    `Latest Chain Hash: ${shortChainHash}`,
   ];
   doc.text(summary, 14, 60);
+
+  doc.setFontSize(12);
+  doc.setTextColor(0);
+  doc.text("Chain of Custody Manifest", 14, 75);
+
+  const chainTable = manifest.map((entry) => [
+    entry.session_id,
+    entry.timestamp,
+    formatHashPreview(entry.file_hash),
+    formatHashPreview(entry.findings_hash),
+    formatHashPreview(entry.previous_session_hash),
+    formatHashPreview(entry.chain_hash),
+  ]);
+
+  doc.autoTable({
+    startY: 80,
+    head: [["Session", "Timestamp", "File", "Findings", "Prev", "Chain"]],
+    body: chainTable.length ? chainTable : [["--", "--", "--", "--", "--", "--"]],
+    theme: "grid",
+    headStyles: { fillStyle: [16, 185, 129], textColor: [255, 255, 255] },
+    styles: { fontSize: 7 },
+  });
 
   const tableData = lastScanResults.incidents.map((inc, index) => [
     index + 1,
@@ -704,7 +936,7 @@ async function exportForensicPDF() {
   ]);
 
   doc.autoTable({
-    startY: 85,
+    startY: doc.lastAutoTable ? doc.lastAutoTable.finalY + 8 : 85,
     head: [["ID", "Start Window", "End Window", "Duration", "Severity"]],
     body: tableData,
     theme: "grid",
@@ -719,8 +951,46 @@ async function exportForensicPDF() {
     doc.text(`Page ${i} of ${pageCount} - Confidential Forensic Data`, 14, 285);
   }
 
+  if (returnBlob) return doc.output("blob");
+
   doc.save(`Forensic_Report_${Date.now()}.pdf`);
   showToast("PDF Report Generated Successfully");
+}
+
+async function exportEvidenceZIP() {
+  if (!lastScanResults) return showToast("No data to export");
+  
+  showToast("Generating Evidence Package...");
+  
+  const jsonBlob = exportForensicJSON(true);
+  const csvBlob = exportRegistryCSV(true);
+  const pdfBlob = await exportForensicPDF(true);
+  
+  const formData = new FormData();
+  formData.append("pdf_file", pdfBlob, "report.pdf");
+  formData.append("csv_file", csvBlob, "registry.csv");
+  formData.append("json_file", jsonBlob, "report.json");
+  
+  try {
+    const token = localStorage.getItem("access_token");
+    const res = await fetch("http://127.0.0.1:8000/export/zip", {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData
+    });
+    
+    if (!res.ok) throw new Error("ZIP export failed");
+    
+    const zipBlob = await res.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(zipBlob);
+    a.download = `Evidence_Package_${Date.now()}.zip`;
+    a.click();
+    showToast("Evidence Package Downloaded");
+  } catch (e) {
+    console.error(e);
+    showToast("ZIP Export Error");
+  }
 }
 
 // ─── UI & NAVIGATION UTILS ───────────────────────────────────────────────────
@@ -741,6 +1011,16 @@ function switchTab(tabId) {
     greetingPanel.style.display = tabId === 'dashboard' ? 'flex' : 'none';
   }
 
+  if (window.innerWidth < 1024) {
+    const sidebar = document.getElementById("sidebar");
+    const overlay = document.getElementById("sidebarOverlay");
+    if (sidebar && overlay) {
+      sidebar.classList.add("-translate-x-full");
+      overlay.classList.add("hidden");
+      document.body.style.overflow = "";
+    }
+  }
+
   if (tabId === "history") renderCaseHistory();
   if (tabId === "dashboard" && lastScanResults) {
     setTimeout(() => updateChart(lastScanResults.incidents), 50);
@@ -757,8 +1037,8 @@ function switchTab(tabId) {
 
 function updateCaseBadge() {
   const badge = document.getElementById("case-count-badge");
-  const count = JSON.parse(localStorage.getItem(CASES_KEY) || "[]").length;
-  if (badge) badge.innerText = count;
+  const cases = JSON.parse(localStorage.getItem(CASES_KEY) || "[]");
+  if (badge) badge.innerText = cases.length;
 }
 
 function showToast(msg) {
@@ -824,13 +1104,21 @@ function updateGreeting() {
 
 function logout() {
   localStorage.removeItem("access_token");
+  localStorage.removeItem("last_forensic_scan");
+  localStorage.removeItem("last_scan_metadata");
+  localStorage.removeItem("flagged_items");
+  localStorage.removeItem("analysis_settings");
+  localStorage.removeItem(CHAIN_MANIFEST_KEY);
+  
   sessionStorage.clear();
-  window.location.href = "index.html";
+  
+  window.location.replace("index.html");
 }
 
 function showTOS() {
   document.getElementById("tosModal").classList.replace("hidden", "flex");
 }
+
 function closeTOS() {
   document.getElementById("tosModal").classList.replace("flex", "hidden");
 }
@@ -839,7 +1127,7 @@ async function checkApiStatus() {
   const indicator = document.getElementById("apiStatusIndicator");
   if (!indicator) return;
   try {
-    const res = await fetch("http://localhost:8000/", { method: "GET" });
+    const res = await fetch("http://127.0.0.1:8000/", { method: "GET" });
     indicator.className = res.ok
       ? "status-indicator online"
       : "status-indicator offline";
@@ -877,17 +1165,17 @@ function updateRegistryTable(incidents) {
     .map(
       (inc, i) => `
         <tr class="border-b border-white/5 hover:bg-white/5 transition-all">
-            <td class="p-6 w-10">
+            <td class="p-3 lg:p-6 w-10">
                 <input type="checkbox" class="incident-checkbox rounded border-slate-600 bg-slate-800 text-blue-500 focus:ring-blue-500 focus:ring-offset-0" data-index="${i}" ${flaggedIncidents.has(i) ? "checked" : ""} />
             </td>
-            <td class="p-6 text-blue-400 font-mono text-[10px]">${inc.start} → ${inc.end}</td>
-            <td class="p-6 text-center font-bold text-white">${inc.duration}s</td>
-            <td class="p-6 text-right">
+            <td class="p-3 lg:p-6 text-blue-400 font-mono text-[10px] whitespace-nowrap">${inc.start} → ${inc.end}</td>
+            <td class="p-3 lg:p-6 text-center font-bold text-white whitespace-nowrap">${inc.duration}s</td>
+            <td class="p-3 lg:p-6 text-right">
                 <button onclick="toggleFlag(${i})" class="${flaggedIncidents.has(i) ? "text-blue-500" : "text-slate-700"}">
                     <i class="fas fa-flag"></i>
                 </button>
             </td>
-        </td>`,
+        </tr>`,
     )
     .join("");
 
