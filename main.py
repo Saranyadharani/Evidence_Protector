@@ -16,6 +16,9 @@ import sys
 import json
 import logging
 import magic
+import uuid
+import io
+import zipfile
 
 load_dotenv()
 
@@ -373,6 +376,7 @@ async def stream_analyze(
             "Connection": "keep-alive",
         }
     )
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="127.0.0.1", port=8000)
