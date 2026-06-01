@@ -15,7 +15,10 @@ import asyncio
 import sys
 import json
 import logging
+import uuid
 import magic
+import io
+import zipfile
 
 load_dotenv()
 

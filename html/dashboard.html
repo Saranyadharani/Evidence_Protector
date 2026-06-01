@@ -121,7 +121,7 @@
       </button>
     </nav>
 
-    <main class="flex-1 flex flex-col h-screen overflow-hidden lg:ml-0">
+    <main class="flex-1 flex flex-col lg:h-screen lg:overflow-hidden">
       <header class="h-20 border-b border-white/5 bg-slate-950/20 backdrop-blur-md flex items-center justify-between px-8 shrink-0">
         <h2 id="viewTitle" class="text-lg font-bold text-white">Executive Overview</h2>
         <div class="flex items-center gap-3">
@@ -137,7 +137,7 @@
         </div>
       </header>
 
-      <div id="mainScroll" class="flex-1 overflow-y-auto p-8 space-y-8 custom-scroll">
+      <div id="mainScroll" class="flex-1 lg:overflow-y-auto p-4 lg:p-8 space-y-8 custom-scroll">
         <div class="glass-card p-6 border-l-4 border-blue-500 flex items-center justify-between animate-slideUp">
           <div>
             <span id="userGreeting" class="text-sm font-black text-white uppercase tracking-widest">Good Morning, Operator</span>
@@ -167,6 +167,21 @@
               <p class="text-[9px] text-slate-500 font-bold uppercase mb-1">Last Session</p>
               <p id="lastScanTime" class="text-[10px] font-mono text-emerald-400 truncate">Awaiting Data</p>
               <p id="lastFileName" class="text-[8px] text-slate-600 truncate mt-1">--</p>
+            </div>
+          </div>
+
+          <div id="chainStatusBanner" class="glass-card p-5 border-l-4 border-emerald-500 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+              <div id="chainStatusIndicator" class="status-indicator online"></div>
+              <div>
+                <p class="text-[9px] text-slate-500 font-bold uppercase">Chain of Custody</p>
+                <p id="chainStatusText" class="text-sm font-bold text-white">Chain intact</p>
+                <p id="chainStatusHint" class="text-[9px] text-slate-500">Session manifest verified locally.</p>
+              </div>
+            </div>
+            <div class="text-left lg:text-right">
+              <p class="text-[9px] text-slate-500 font-bold uppercase">Latest Chain Hash</p>
+              <p id="chainStatusHash" class="text-[10px] font-mono text-blue-400 truncate">--</p>
             </div>
           </div>
 
@@ -383,14 +398,14 @@
               <span id="flag-count" class="text-[10px] bg-blue-600 px-3 py-1 rounded-full text-white font-black">0 Flagged</span>
             </div>
           </div>
-          <div class="max-h-[500px] overflow-y-auto custom-scroll relative">
+          <div class="registry-table-wrapper max-h-[500px] overflow-y-auto custom-scroll relative">
             <table class="w-full text-left">
               <thead class="sticky top-0 bg-slate-900 text-[9px] uppercase text-slate-500">
                 <tr class="border-b border-white/5">
-                  <th class="p-6 w-10"><input type="checkbox" id="selectAllCheckbox" class="rounded border-slate-600 bg-slate-800 text-blue-500 focus:ring-blue-500 focus:ring-offset-0" /></th>
-                  <th class="p-6">Time Window</th>
-                  <th class="p-6 text-center">Duration</th>
-                  <th class="p-6 text-right">Triage</th>
+                  <th class="p-4 lg:p-6 w-10"><input type="checkbox" id="selectAllCheckbox" class="rounded border-slate-600 bg-slate-800 text-blue-500 focus:ring-blue-500 focus:ring-offset-0" /></th>
+                  <th class="p-4 lg:p-6 whitespace-nowrap">Time Window</th>
+                  <th class="p-4 lg:p-6 text-center whitespace-nowrap">Duration</th>
+                  <th class="p-4 lg:p-6 text-right whitespace-nowrap">Triage</th>
                 </tr>
               </thead>
               <tbody id="incidentBody"></tbody>
@@ -405,7 +420,10 @@
         <div id="view-compliance" class="tab-view hidden flex flex-col items-center justify-center p-20 text-center">
           <h2 class="text-4xl font-black text-white uppercase mb-4 tracking-tighter">Export Center</h2>
           <p class="text-slate-400 mb-8 max-w-lg">Generate signed evidence packages for legal admissibility.</p>
-          <div class="flex gap-4">
+          <div class="flex flex-wrap justify-center gap-4">
+            <button onclick="exportEvidenceZIP()" class="px-8 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-black uppercase text-xs rounded transition-all">
+              <i class="fas fa-file-zipper mr-2"></i> Export Evidence Package (ZIP)
+            </button>
             <button onclick="exportForensicJSON()" class="px-8 py-3 bg-blue-600 hover:bg-blue-500 text-white font-black uppercase text-xs rounded transition-all">Download JSON</button>
             <button onclick="exportRegistryCSV()" class="px-8 py-3 bg-slate-800 hover:bg-slate-700 text-white font-black uppercase text-xs rounded border border-white/10 transition-all">Export CSV</button>
             <button onclick="exportForensicPDF()" class="px-8 py-3 bg-red-600 hover:bg-red-500 text-white font-black uppercase text-xs rounded transition-all">
@@ -419,14 +437,14 @@
             <h4 class="text-xs font-bold uppercase text-slate-400">Forensic Case Vault</h4>
             <button id="clearVaultBtn" onclick="clearAllHistory()" disabled class="text-[9px] font-bold uppercase tracking-widest transition-all disabled:opacity-20 disabled:cursor-not-allowed text-red-400 hover:text-red-300">Clear Vault</button>
           </div>
-          <div class="max-h-[600px] overflow-y-auto custom-scroll relative">
+          <div class="registry-table-wrapper max-h-[600px] overflow-y-auto custom-scroll relative">
             <table id="caseHistoryTable" class="w-full text-left">
               <thead class="sticky top-0 bg-slate-900 text-[9px] uppercase text-slate-500">
                 <tr class="border-b border-white/5">
-                  <th class="p-6">Case Name</th>
-                  <th class="p-6">Timestamp</th>
-                  <th class="p-6 text-center">Score</th>
-                  <th class="p-6 text-right">Actions</th>
+                  <th class="p-4 lg:p-6 whitespace-nowrap">Case Name</th>
+                  <th class="p-4 lg:p-6 whitespace-nowrap">Timestamp</th>
+                  <th class="p-4 lg:p-6 text-center whitespace-nowrap">Score</th>
+                  <th class="p-4 lg:p-6 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody id="caseHistoryBody"></tbody>
