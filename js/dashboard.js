@@ -748,6 +748,10 @@ function switchTab(tabId) {
     if (typeof renderHeatmap === 'function' && lastScanResults.incidents) {
       setTimeout(() => renderHeatmap(lastScanResults.incidents), 100);
     }
+    // Initialize chain of custody graph when switching to dashboard
+    if (typeof initCustodyGraph === 'function' && lastScanResults.incidents) {
+      setTimeout(() => initCustodyGraph(lastScanResults.incidents), 150);
+    }
   }
 }
 
@@ -857,6 +861,11 @@ function renderResults(data) {
   // Initialize heatmap after rendering results
   if (typeof renderHeatmap === 'function' && data.incidents) {
     setTimeout(() => renderHeatmap(data.incidents), 100);
+  }
+  
+  // Initialize chain of custody graph after rendering results
+  if (typeof initCustodyGraph === 'function' && data.incidents) {
+    setTimeout(() => initCustodyGraph(data.incidents), 200);
   }
 }
 
@@ -995,5 +1004,5 @@ function setupMobileSidebar() {
   });
 }
 
-// ─── HEATMAP INITIALIZATION ──────────────────────────────────────────────────
-// This will be called from renderResults after analysis completes
+// ─── HEATMAP & CUSTODY GRAPH INITIALIZATION ──────────────────────────────────
+// These will be called from renderResults after analysis completes

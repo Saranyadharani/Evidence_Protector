@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="../styles/dashboard.css" />
     <link rel="stylesheet" href="../styles/streaming.css" />
     <link rel="stylesheet" href="../styles/heatmap.css" />
+    <link rel="stylesheet" href="../styles/custody.css" />
     <style>
       #scrollTopBtn {
         position: fixed;
@@ -366,6 +367,74 @@
               <div class="legend-item"><div class="legend-color critical"></div><span>Critical</span></div>
             </div>
           </div>
+
+          <!-- Chain of Custody Visualizer -->
+          <div class="custody-container">
+            <div class="custody-header">
+              <div class="custody-title">
+                <i class="fas fa-link"></i>
+                <div>
+                  <h3>CHAIN OF CUSTODY VISUALIZER</h3>
+                  <p>Interactive directed graph - click nodes for details</p>
+                </div>
+              </div>
+              <div class="custody-stats">
+                <div class="custody-stat">
+                  <div class="label">Total Steps</div>
+                  <div id="custodyTotalNodes" class="value">0</div>
+                </div>
+                <div class="custody-stat">
+                  <div class="label">Verified</div>
+                  <div id="custodyVerifiedNodes" class="value">0</div>
+                </div>
+                <div class="custody-stat">
+                  <div class="label">Gaps</div>
+                  <div id="custodyGapCount" class="value">0</div>
+                </div>
+              </div>
+            </div>
+            
+            <div class="custody-graph-container">
+              <canvas id="custodyCanvas"></canvas>
+              <div class="custody-controls-hint">
+                <i class="fas fa-mouse-pointer"></i> Drag to pan · Scroll to zoom
+              </div>
+            </div>
+            
+            <!-- Details Panel -->
+            <div id="custodyDetailsPanel" class="custody-details-panel hidden">
+              <div class="details-header">
+                <h4>EVIDENCE DETAILS</h4>
+                <button class="details-close" onclick="closeDetailsPanel()">✕</button>
+              </div>
+              <div class="details-grid">
+                <div class="detail-item">
+                  <span class="detail-label">Step</span>
+                  <span id="detailNodeLabel" class="detail-value">-</span>
+                </div>
+                <div class="detail-item">
+                  <span class="detail-label">Timestamp</span>
+                  <span id="detailTimestamp" class="detail-value">-</span>
+                </div>
+                <div class="detail-item">
+                  <span class="detail-label">Handler</span>
+                  <span id="detailHandler" class="detail-value">-</span>
+                </div>
+                <div class="detail-item">
+                  <span class="detail-label">Action</span>
+                  <span id="detailAction" class="detail-value">-</span>
+                </div>
+                <div class="detail-item">
+                  <span class="detail-label">Hash Fingerprint</span>
+                  <span id="detailHash" class="hash-fingerprint">-</span>
+                </div>
+                <div class="detail-item">
+                  <span class="detail-label">Status</span>
+                  <span id="detailStatus" class="detail-value">-</span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div id="view-registry" class="tab-view hidden glass-card overflow-hidden">
@@ -530,6 +599,8 @@
     <script src="../js/streaming.js"></script>
     <script src="../js/anomalyFilters.js"></script>
     <script src="../js/visualization.js"></script>
+    <script src="../js/custodyGraph.js"></script>
+    <script src="../js/hashVerification.js"></script>
 
     <!-- Preview Script -->
     <script>
