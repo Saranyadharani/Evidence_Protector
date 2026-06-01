@@ -397,7 +397,7 @@ function renderCaseHistory() {
                 <button onclick="loadCase('${c.id}')" class="text-blue-500 hover:text-blue-400 mr-4 text-[10px] font-bold uppercase">Load</button>
                 <button onclick="deleteCase('${c.id}')" class="text-slate-600 hover:text-red-500"><i class="fas fa-trash-can"></i></button>
             </td>
-        </tr>`,
+        </td>`,
     )
     .join("");
 }
@@ -742,8 +742,13 @@ function switchTab(tabId) {
   }
 
   if (tabId === "history") renderCaseHistory();
-  if (tabId === "dashboard" && lastScanResults)
+  if (tabId === "dashboard" && lastScanResults) {
     setTimeout(() => updateChart(lastScanResults.incidents), 50);
+    // Initialize heatmap when switching to dashboard
+    if (typeof renderHeatmap === 'function' && lastScanResults.incidents) {
+      setTimeout(() => renderHeatmap(lastScanResults.incidents), 100);
+    }
+  }
 }
 
 function updateCaseBadge() {
@@ -848,6 +853,11 @@ function renderResults(data) {
   document.getElementById("gapCount").innerText = data.total_gaps;
   updateRegistryTable(data.incidents);
   updateChart(data.incidents);
+  
+  // Initialize heatmap after rendering results
+  if (typeof renderHeatmap === 'function' && data.incidents) {
+    setTimeout(() => renderHeatmap(data.incidents), 100);
+  }
 }
 
 function updateRegistryTable(incidents) {
@@ -984,3 +994,6 @@ function setupMobileSidebar() {
     });
   });
 }
+
+// ─── HEATMAP INITIALIZATION ──────────────────────────────────────────────────
+// This will be called from renderResults after analysis completes

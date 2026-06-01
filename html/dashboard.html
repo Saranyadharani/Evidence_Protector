@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" />
     <link rel="stylesheet" href="../styles/dashboard.css" />
     <link rel="stylesheet" href="../styles/streaming.css" />
+    <link rel="stylesheet" href="../styles/heatmap.css" />
     <style>
       #scrollTopBtn {
         position: fixed;
@@ -223,7 +224,7 @@
                 </div>
               </div>
 
-              <!-- Real-time Streaming Section - Compact Redesign -->
+              <!-- Real-time Streaming Section -->
               <div class="streaming-container">
                 <div class="streaming-header">
                   <div class="streaming-title">
@@ -241,7 +242,7 @@
                   </div>
                 </div>
 
-                <!-- Compact Filter Row -->
+                <!-- Filter Row -->
                 <div class="streaming-filter-row">
                   <div class="filter-group">
                     <button class="filter-chip active" data-filter="all">ALL</button>
@@ -254,7 +255,7 @@
                   </div>
                 </div>
 
-                <!-- Compact Progress Bar -->
+                <!-- Progress Bar -->
                 <div class="streaming-progress-compact">
                   <div class="progress-header-compact">
                     <span id="streamProgressMessage">Ready</span>
@@ -265,7 +266,7 @@
                   </div>
                 </div>
 
-                <!-- Compact Stats Row -->
+                <!-- Stats Row -->
                 <div class="stats-row">
                   <div class="stat-item-compact">
                     <span class="stat-icon">📊</span>
@@ -326,6 +327,43 @@
                 </div>
                 <div class="h-full w-full"><canvas id="timelineChart"></canvas></div>
               </div>
+            </div>
+          </div>
+
+          <!-- Forensic Heatmap Section -->
+          <div class="forensic-heatmap">
+            <div class="forensic-heatmap-header">
+              <div class="forensic-heatmap-title">
+                <i class="fas fa-chart-line"></i>
+                <div>
+                  <h3>ANOMALY PATTERN ANALYSIS</h3>
+                  <p>Heatmap visualization - click any cell to drill down</p>
+                </div>
+              </div>
+              <div class="heatmap-controls">
+                <button id="heatmapHourlyBtn" class="heatmap-btn active">Hourly</button>
+                <button id="heatmapDailyBtn" class="heatmap-btn">Daily</button>
+                <button id="heatmapWeeklyBtn" class="heatmap-btn">Weekly</button>
+              </div>
+            </div>
+            
+            <div id="hourlyView">
+              <div id="hourlyHeatmap"></div>
+            </div>
+            
+            <div id="dailyView" class="hidden">
+              <div id="dailyHeatmap"></div>
+            </div>
+            
+            <div id="weeklyView" class="hidden">
+              <div id="weeklyHeatmap"></div>
+            </div>
+            
+            <div class="heatmap-legend">
+              <div class="legend-item"><div class="legend-color low"></div><span>Low</span></div>
+              <div class="legend-item"><div class="legend-color medium"></div><span>Medium</span></div>
+              <div class="legend-item"><div class="legend-color high"></div><span>High</span></div>
+              <div class="legend-item"><div class="legend-color critical"></div><span>Critical</span></div>
             </div>
           </div>
         </div>
@@ -491,6 +529,7 @@
     <script src="../js/theme.js"></script>
     <script src="../js/streaming.js"></script>
     <script src="../js/anomalyFilters.js"></script>
+    <script src="../js/visualization.js"></script>
 
     <!-- Preview Script -->
     <script>
