@@ -11,13 +11,10 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.23/jspdf.plugin.autotable.min.js"></script>
-    <link
-      rel="stylesheet"
-      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
-    />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" />
     <link rel="stylesheet" href="../styles/dashboard.css" />
+    <link rel="stylesheet" href="../styles/streaming.css" />
     <style>
-      /* ── Reactive Scroll-To-Top Button (Dashboard) ───────────────────────── */
       #scrollTopBtn {
         position: fixed;
         bottom: 2rem;
@@ -173,7 +170,8 @@
           </div>
 
           <div class="grid grid-cols-12 gap-6">
-            <div class="col-span-12 lg:col-span-4 space-y-6">
+            <!-- Left Column - Streaming Section (6 columns) -->
+            <div class="col-span-12 lg:col-span-6 space-y-6">
               <div class="glass-card p-6 border-l-4 border-blue-500">
                 <h4 class="text-[10px] font-bold uppercase text-slate-500 mb-4 tracking-widest">Evidence Ingestion</h4>
                 <div id="dropArea" class="border-2 border-dashed border-slate-800 rounded-xl p-8 text-center hover:border-blue-500 cursor-pointer">
@@ -224,6 +222,90 @@
                   <pre id="previewContent" class="font-mono text-[10px] text-slate-300 bg-slate-900/50 p-4 rounded-lg overflow-x-auto custom-scroll max-h-64 leading-relaxed"></pre>
                 </div>
               </div>
+
+              <!-- Real-time Streaming Section - Compact Redesign -->
+              <div class="streaming-container">
+                <div class="streaming-header">
+                  <div class="streaming-title">
+                    <i class="fas fa-broadcast-tower"></i>
+                    <div>
+                      <h3>LIVE FORENSIC STREAM</h3>
+                      <p>Real-time anomaly detection</p>
+                    </div>
+                  </div>
+                  <div class="streaming-controls">
+                    <button id="startStreamingBtn" class="streaming-btn streaming-btn-primary">▶ START</button>
+                    <button id="pauseStreamingBtn" class="streaming-btn streaming-btn-warning" disabled>⏸ PAUSE</button>
+                    <button id="stopStreamingBtn" class="streaming-btn streaming-btn-danger" disabled>⏹ STOP</button>
+                    <button id="clearStreamingBtn" class="streaming-btn streaming-btn-secondary">🗑 CLEAR</button>
+                  </div>
+                </div>
+
+                <!-- Compact Filter Row -->
+                <div class="streaming-filter-row">
+                  <div class="filter-group">
+                    <button class="filter-chip active" data-filter="all">ALL</button>
+                    <button class="filter-chip active" data-filter="timeVoid">TIME VOIDS</button>
+                    <button class="filter-chip active" data-filter="logShaving">LOG SHAVING</button>
+                    <button class="filter-chip active" data-filter="critical">CRITICAL</button>
+                  </div>
+                  <div class="stats-mini">
+                    🔍 <span id="visibleLinesCount">0</span> visible
+                  </div>
+                </div>
+
+                <!-- Compact Progress Bar -->
+                <div class="streaming-progress-compact">
+                  <div class="progress-header-compact">
+                    <span id="streamProgressMessage">Ready</span>
+                    <span id="streamProgressPercent">0%</span>
+                  </div>
+                  <div class="progress-bar-bg-compact">
+                    <div id="streamProgressFill" class="progress-bar-fill-compact" style="width: 0%"></div>
+                  </div>
+                </div>
+
+                <!-- Compact Stats Row -->
+                <div class="stats-row">
+                  <div class="stat-item-compact">
+                    <span class="stat-icon">📊</span>
+                    <div>
+                      <span class="stat-label-compact">ANOMALIES</span>
+                      <span id="anomalyCount" class="stat-value-compact">0</span>
+                    </div>
+                  </div>
+                  <div class="stat-item-compact">
+                    <span class="stat-icon">⚠️</span>
+                    <div>
+                      <span class="stat-label-compact">CRITICAL</span>
+                      <span id="stat-critical" class="stat-value-compact critical">0</span>
+                    </div>
+                  </div>
+                  <div class="stat-item-compact">
+                    <span class="stat-icon">⏱️</span>
+                    <div>
+                      <span class="stat-label-compact">TIME VOIDS</span>
+                      <span id="stat-timeVoid" class="stat-value-compact time-void">0</span>
+                    </div>
+                  </div>
+                  <div class="stat-item-compact">
+                    <span class="stat-icon">✂️</span>
+                    <div>
+                      <span class="stat-label-compact">SHAVING</span>
+                      <span id="stat-logShaving" class="stat-value-compact shaving">0</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Log Container -->
+                <div id="streamingLogContainer" class="streaming-log-container">
+                  <div class="streaming-info-message">
+                    <i class="fas fa-microchip"></i>
+                    <span>Select a log file and click START</span>
+                  </div>
+                </div>
+              </div>
+
               <div id="signatureCard" class="hidden glass-card p-6 border-l-4 border-amber-500">
                 <h4 class="text-[10px] font-bold uppercase text-amber-500 mb-4 flex items-center gap-2">
                   <i class="fas fa-crosshairs"></i> Anomaly Signature
@@ -231,8 +313,10 @@
                 <div id="tacticalReasoning" class="text-[10px] text-slate-300 leading-relaxed font-mono italic"></div>
               </div>
             </div>
-            <div class="col-span-12 lg:col-span-8">
-              <div class="glass-card p-6 h-[450px]">
+
+            <!-- Right Column - Chart Section (6 columns) -->
+            <div class="col-span-12 lg:col-span-6">
+              <div class="glass-card p-6" style="height: 480px;">
                 <div class="flex justify-between items-center mb-6">
                   <h4 class="text-[10px] font-bold uppercase text-slate-500 tracking-widest">Forensic Data Visualization</h4>
                   <div class="flex gap-2">
@@ -287,7 +371,7 @@
             <button onclick="exportForensicJSON()" class="px-8 py-3 bg-blue-600 hover:bg-blue-500 text-white font-black uppercase text-xs rounded transition-all">Download JSON</button>
             <button onclick="exportRegistryCSV()" class="px-8 py-3 bg-slate-800 hover:bg-slate-700 text-white font-black uppercase text-xs rounded border border-white/10 transition-all">Export CSV</button>
             <button onclick="exportForensicPDF()" class="px-8 py-3 bg-red-600 hover:bg-red-500 text-white font-black uppercase text-xs rounded transition-all">
-              <i class="fas fa-file-pdf mr-2"></i> Download PDF 
+              <i class="fas fa-file-pdf mr-2"></i> Download PDF
             </button>
           </div>
         </div>
@@ -322,7 +406,7 @@
       <i class="fas fa-arrow-up arrow-icon"></i>
     </button>
 
-    <!-- Terms of Service Modal - Enhanced -->
+    <!-- Terms of Service Modal -->
     <div id="tosModal" class="fixed inset-0 z-[300] hidden items-center justify-center bg-black/80 backdrop-blur-md transition-all duration-300" style="backdrop-filter: blur(12px);">
       <div class="tos-content relative w-full max-w-2xl max-h-[85vh] overflow-hidden flex flex-col p-0">
         <button onclick="closeTOS()" class="absolute top-5 right-5 w-8 h-8 rounded-full flex items-center justify-center text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition-all duration-200 z-10" aria-label="Close Terms of Service">
@@ -405,6 +489,8 @@
 
     <script src="../js/dashboard.js"></script>
     <script src="../js/theme.js"></script>
+    <script src="../js/streaming.js"></script>
+    <script src="../js/anomalyFilters.js"></script>
 
     <!-- Preview Script -->
     <script>

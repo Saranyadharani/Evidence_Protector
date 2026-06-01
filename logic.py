@@ -21,7 +21,7 @@ def parse_any_date(date_str):
     return None
 
 
-def analyze_logs(file_path, threshold_seconds=60, use_24_hour=True,progress_callback=None):
+def analyze_logs(file_path, threshold_seconds=60, use_24_hour=True, progress_callback=None):
     """
     Analyzes log file for temporal gaps and categorizes anomalies.
     Allows toggling between 12-hour and 24-hour time formats.
@@ -29,7 +29,7 @@ def analyze_logs(file_path, threshold_seconds=60, use_24_hour=True,progress_call
 
     #  STEP 1: Decide time format based on toggle
     if progress_callback:
-        progress_callback(10,"step1:deciding time format..")
+        progress_callback(10, "step1:deciding time format..")
     if use_24_hour:
         time_format = '%Y-%m-%d %H:%M:%S'
     else:
@@ -70,7 +70,7 @@ def analyze_logs(file_path, threshold_seconds=60, use_24_hour=True,progress_call
 
                         # STEP 2: Use dynamic format
                         if progress_callback:
-                           progress_callback(60, "step 2 :detecting gaps in logs..")
+                            progress_callback(60, "step 2 :detecting gaps in logs..")
                         incidents.append({
                             "start": last_time.strftime(time_format),
                             "end": current_time.strftime(time_format),
@@ -82,14 +82,112 @@ def analyze_logs(file_path, threshold_seconds=60, use_24_hour=True,progress_call
                 if current_time:
                     last_time = current_time
                 if progress_callback:
-                   progress_callback(80,"step 3 : calculating intergrity score..")
+                    progress_callback(80, "step 3 : calculating integrity score..")
                 score = calculate_integrity_score(incidents)
     if progress_callback:
-        progress_callback(100,"Analysis completed.")
+        progress_callback(100, "Analysis completed.")
     return {
         "total_gaps": len(incidents),
         "integrity_score": round(score, 2),
         "incidents": incidents
+    }
+
+
+def analyze_logs_streaming(file_path, threshold_seconds=60):
+    """
+    Streaming version - yields events as anomalies are found in real-time.
+    This is used for the Server-Sent Events (SSE) streaming endpoint.
+    
+    Yields:
+        dict: Progress events, anomaly events, and final summary
+    """
+    incidents = []
+    last_time = None
+    line_count = 0
+    
+    # Ensure threshold is an integer
+    try:
+        threshold_seconds = int(threshold_seconds)
+    except (ValueError, TypeError):
+        threshold_seconds = 60
+    
+    # First, count total lines for progress calculation
+    try:
+        with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+            total_lines = sum(1 for _ in f)
+    except Exception:
+        total_lines = 1
+    
+    yield {'type': 'progress', 'percent': 5, 'message': 'Starting forensic stream analysis...'}
+    
+    with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+        for line in f:
+            line_count += 1
+            
+            # Update progress every 50 lines or 1% of total
+            if line_count % max(50, total_lines // 100) == 0:
+                percent = min(90, 5 + int((line_count / total_lines) * 85))
+                yield {
+                    'type': 'progress', 
+                    'percent': percent, 
+                    'message': f'Scanning line {line_count} of {total_lines}...'
+                }
+            
+            match = re.search(TIMESTAMP_PATTERN, line)
+            if match:
+                current_time = parse_any_date(match.group(1))
+                
+                if current_time and last_time:
+                    gap = (current_time - last_time).total_seconds()
+                    
+                    if gap > threshold_seconds:
+                        # --- DYNAMIC ANOMALY CATEGORIZATION ---
+                        if gap > 3600:
+                            reason = "Extended System Blackout / High Risk Log Erasure"
+                            severity = "CRITICAL"
+                            anomaly_type = "critical"
+                        elif gap > 600:
+                            reason = "Significant Data Void / Potential Tampering"
+                            severity = "CRITICAL"
+                            anomaly_type = "timeVoid"
+                        elif gap > 300:
+                            reason = "Service Interruption Detected"
+                            severity = "WARNING"
+                            anomaly_type = "logShaving"
+                        else:
+                            reason = "Minor Sequential Lag"
+                            severity = "WARNING"
+                            anomaly_type = "timeVoid"
+                        
+                        incident = {
+                            "type": "anomaly",
+                            "anomalyType": anomaly_type,
+                            "start": last_time.strftime('%Y-%m-%d %H:%M:%S'),
+                            "end": current_time.strftime('%Y-%m-%d %H:%M:%S'),
+                            "duration": int(gap),
+                            "severity": severity,
+                            "details": reason
+                        }
+                        incidents.append(incident)
+                        yield incident
+                
+                if current_time:
+                    last_time = current_time
+    
+    # Calculate final integrity score
+    score = calculate_integrity_score(incidents)
+    
+    yield {
+        'type': 'progress',
+        'percent': 100,
+        'message': 'Analysis complete'
+    }
+    
+    yield {
+        'type': 'summary',
+        'total_gaps': len(incidents),
+        'integrity_score': round(score, 2),
+        'incidents': incidents
     }
 
 

@@ -1,0 +1,9 @@
+2026-06-01 10:00:00 [INFO] System started
+2026-06-01 10:05:00 [INFO] Service running
+2026-06-01 10:10:00 [INFO] Health check passed
+2026-06-01 11:30:00 [ERROR] Connection timeout (80 minute gap - ANOMALY!)
+2026-06-01 11:35:00 [WARN] Reconnecting...
+2026-06-01 11:40:00 [INFO] Reconnected
+2026-06-01 14:00:00 [CRITICAL] System blackout detected (140 minute gap - CRITICAL!)
+2026-06-01 14:05:00 [INFO] System recovering
+2026-06-01 16:00:00 [INFO] End of log (115 minute gap - ANOMALY!)

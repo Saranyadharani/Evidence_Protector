@@ -1,5 +1,5 @@
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends, Request
-from fastapi.responses import HTMLResponse,StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -15,7 +15,7 @@ import asyncio
 import sys
 import json
 import logging
-import magic  # python-magic for MIME sniffing
+import magic
 
 load_dotenv()
 
@@ -28,8 +28,6 @@ logging.basicConfig(
 logger = logging.getLogger("evidence_protector")
 
 # ─── STARTUP SECRET VALIDATION ───────────────────────────────────────────────
-# Refuse to start if SECRET_KEY is missing or is a known insecure default.
-# This prevents silent JWT forgery when the env var is not configured.
 
 _SECRET_KEY = os.getenv("SECRET_KEY", "")
 _INSECURE_DEFAULTS = {
@@ -60,13 +58,12 @@ ALLOWED_MIME_TYPES = {
     "application/xml",
     "text/xml",
     "text/x-log",
-    "application/octet-stream",  # fallback for .log/.evtx on some systems
+    "application/octet-stream",
 }
-MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024  # 50 MB
+MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024
 
 # ─── AUTH CONFIGURATION ──────────────────────────────────────────────────────
 
-# Reuse the already-validated value — no insecure fallback
 SECRET_KEY = _SECRET_KEY
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", 60))
@@ -79,7 +76,7 @@ limiter = Limiter(key_func=get_remote_address)
 # ─── APP ─────────────────────────────────────────────────────────────────────
 
 try:
-    from logic import analyze_logs
+    from logic import analyze_logs, analyze_logs_streaming
 except ImportError:
     logger.warning("logic.py not found. Ensure it is in the same directory.")
 
@@ -158,7 +155,6 @@ def create_access_token(data: dict) -> str:
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
 ) -> str:
-    """JWT dependency — validates token and returns username. Raises 401 on failure."""
     token = credentials.credentials
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
@@ -175,11 +171,9 @@ def get_current_user(
 async def root():
     return {"status": "online", "system": "Evidence Protector Pro"}
 
-
 @app.post("/login")
 @limiter.limit("10/minute")
 async def login(request: Request, username: str = Form(...), password: str = Form(...)):
-    """Authenticate operator and return a signed JWT."""
     users = load_users()
     hashed = users.get(username)
     if not hashed or not bcrypt.checkpw(password.encode(), hashed.encode()):
@@ -189,11 +183,9 @@ async def login(request: Request, username: str = Form(...), password: str = For
     logger.info("Successful login: %s from %s", username, request.client.host)
     return {"access_token": token, "token_type": "bearer"}
 
-
 @app.post("/register")
 @limiter.limit("5/minute")
 async def register(request: Request, username: str = Form(...), password: str = Form(...)):
-    """Register a new operator account."""
     users = load_users()
     if username in users:
         raise HTTPException(status_code=400, detail="Operator ID already registered in the system.")
@@ -207,24 +199,17 @@ async def register(request: Request, username: str = Form(...), password: str = 
         "token_type": "bearer",
     }
 
-
 @app.post("/analyze")
 @limiter.limit("30/minute")
 async def upload_log(
     request: Request,
     file: UploadFile = File(...),
     threshold: str = Form("60"),
-    current_user: str = Depends(get_current_user),  # 🔒 JWT required
+    current_user: str = Depends(get_current_user),
 ):
-    """
-    Protected forensic analysis endpoint.
-    Requires a valid Bearer token issued by /login or /register.
-    Rate-limited to 30 requests/minute per IP.
-    """
     logger.info("Analyze request from user '%s' | file: %s | ip: %s",
                 current_user, file.filename, request.client.host)
 
-    # ── 1. FILENAME / EXTENSION VALIDATION ──────────────────────────────────
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided.")
 
@@ -235,7 +220,6 @@ async def upload_log(
             detail=f"File type '{ext}' is not allowed. Accepted types: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
         )
 
-    # ── 2. FILE SIZE VALIDATION ──────────────────────────────────────────────
     contents = await file.read()
     if len(contents) == 0:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
@@ -245,7 +229,6 @@ async def upload_log(
             detail=f"File exceeds maximum allowed size of {MAX_FILE_SIZE_BYTES // (1024 * 1024)} MB."
         )
 
-    # ── 3. MIME TYPE VALIDATION (magic-byte sniffing) ────────────────────────
     try:
         detected_mime = magic.from_buffer(contents, mime=True)
     except Exception:
@@ -257,11 +240,9 @@ async def upload_log(
             detail=f"File content type '{detected_mime}' is not permitted. Only log/text files are accepted."
         )
 
-    # ── 4. SAFE FILENAME (prevent path traversal) ────────────────────────────
     safe_name = os.path.basename(file.filename).replace("..", "").replace("/", "").replace("\\", "")
     temp_path = os.path.join(UPLOAD_DIR, safe_name)
 
-    # ── 5. WRITE & ANALYZE ───────────────────────────────────────────────────
     try:
         with open(temp_path, "wb") as buffer:
             buffer.write(contents)
@@ -280,19 +261,118 @@ async def upload_log(
     finally:
         if os.path.exists(temp_path):
             os.remove(temp_path)
-@app.get("/analyze-process")
-async def analyze_process():
-    async def event_generator():
-        yield f"data: {json.dumps({'percent':10, 'message':'Starting analysis...'})}\n\n"
-        await asyncio.sleep(0.5)
-        yield f"data:{json.dumps({'percent':50, 'message': 'analyzing logs..'})}\n\n"
-        await asyncio.sleep(0.5)
-        yield f"data:{json.dumps({'percent':100, 'message': 'Analysis completed.'})}\n\n"
-    return StreamingResponse(
-            event_generator(),
-            media_type="text/event-stream"
-)
 
+@app.post("/stream-analyze")
+async def stream_analyze(
+    file: UploadFile = File(...),
+    threshold: str = Form("60"),
+    current_user: str = Depends(get_current_user),
+):
+    # Read file content immediately
+    contents = await file.read()
+    
+    if len(contents) == 0:
+        async def empty_gen():
+            yield f"data: {json.dumps({'type': 'error', 'message': 'File is empty'})}\n\n"
+        return StreamingResponse(empty_gen(), media_type="text/event-stream")
+    
+    # Save to temp file
+    temp_path = os.path.join(UPLOAD_DIR, f"temp_{datetime.now().timestamp()}_{file.filename}")
+    with open(temp_path, "wb") as buffer:
+        buffer.write(contents)
+    
+    async def event_generator():
+        try:
+            yield f"data: {json.dumps({'type': 'progress', 'percent': 0, 'message': 'Starting forensic analysis...'})}\n\n"
+            await asyncio.sleep(0.1)
+            
+            numeric_threshold = int(threshold)
+            
+            # Read and process the file
+            with open(temp_path, 'r', encoding='utf-8', errors='ignore') as f:
+                lines = f.readlines()
+            
+            total_lines = len(lines)
+            last_time = None
+            incidents = []
+            
+            for idx, line in enumerate(lines):
+                percent = int((idx + 1) / total_lines * 100)
+                if idx % 20 == 0:
+                    yield f"data: {json.dumps({'type': 'progress', 'percent': percent, 'message': f'Processing line {idx + 1} of {total_lines}...'})}\n\n"
+                
+                # Extract timestamp
+                import re
+                match = re.search(r'(\d{4}[-/.]\d{2}[-/.]\d{2}[T ]\d{2}:\d{2}:\d{2})', line)
+                if match:
+                    try:
+                        date_str = match.group(1).replace('/', '-').replace('.', '-')
+                        if 'T' in date_str:
+                            current_time = datetime.strptime(date_str[:19], '%Y-%m-%dT%H:%M:%S')
+                        else:
+                            current_time = datetime.strptime(date_str[:19], '%Y-%m-%d %H:%M:%S')
+                    except:
+                        continue
+                    
+                    if last_time:
+                        gap = (current_time - last_time).total_seconds()
+                        if gap > numeric_threshold:
+                            if gap > 3600:
+                                reason = "Extended System Blackout / High Risk Log Erasure"
+                                severity = "CRITICAL"
+                                anomaly_type = "critical"
+                            elif gap > 600:
+                                reason = "Significant Data Void / Potential Tampering"
+                                severity = "CRITICAL"
+                                anomaly_type = "timeVoid"
+                            elif gap > 300:
+                                reason = "Service Interruption Detected"
+                                severity = "WARNING"
+                                anomaly_type = "logShaving"
+                            else:
+                                reason = "Minor Sequential Lag"
+                                severity = "WARNING"
+                                anomaly_type = "timeVoid"
+                            
+                            incident = {
+                                "type": "anomaly",
+                                "anomalyType": anomaly_type,
+                                "start": last_time.strftime('%Y-%m-%d %H:%M:%S'),
+                                "end": current_time.strftime('%Y-%m-%d %H:%M:%S'),
+                                "duration": int(gap),
+                                "severity": severity,
+                                "details": reason
+                            }
+                            incidents.append(incident)
+                            yield f"data: {json.dumps(incident)}\n\n"
+                            await asyncio.sleep(0.05)
+                    
+                    last_time = current_time
+            
+            # Calculate score
+            score = 100.0
+            if incidents:
+                total_gap = sum(i['duration'] for i in incidents)
+                score = max(0, 100 - (total_gap / 3600) * 10)
+            
+            yield f"data: {json.dumps({'type': 'progress', 'percent': 100, 'message': 'Analysis complete'})}\n\n"
+            yield f"data: {json.dumps({'type': 'summary', 'total_gaps': len(incidents), 'integrity_score': round(score, 2), 'incidents': incidents})}\n\n"
+            
+        except Exception as e:
+            logger.error(f"Streaming error: {e}")
+            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+        finally:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+    
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+        }
+    )
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="127.0.0.1", port=8000)
